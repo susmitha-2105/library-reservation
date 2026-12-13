@@ -11,7 +11,7 @@ A web service where students search for library books and reserve them, and libr
 | Member 3 |Susmitha Samvardhini l |
 
 
-## Project links
+## Project links.
 
 - JIRA board: (paste the board link here)
 - Project report: (paste the report link here)
