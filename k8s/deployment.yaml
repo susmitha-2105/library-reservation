@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: library-reservation
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: library-reservation
+  template:
+    metadata:
+      labels:
+        app: library-reservation
+    spec:
+      containers:
+        - name: library-reservation
+          image: library-reservation:3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
