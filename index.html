@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library Book Reservation Service</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#5f6b7a; --line:#dde1e7; --accent:#2457c5; --danger:#b3261e; --ok:#1d7a3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--accent); color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:1.15rem; }
+  main { max-width:960px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; overflow-x:auto; }
+  .card h2 { margin:0 0 12px; font-size:1.05rem; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:16px; }
+  form { display:grid; gap:8px; }
+  label { font-size:.85rem; color:var(--muted); display:grid; gap:4px; }
+  input { padding:8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  button { padding:8px 12px; border:0; border-radius:6px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { background:#a9b3c4; cursor:not-allowed; }
+  button.danger { background:var(--danger); }
+  button.plain { background:#fff; color:var(--accent); border:1px solid #fff; }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; }
+  .row { display:flex; gap:8px; margin-bottom:12px; }
+  .row input { flex:1; }
+  #msg { padding:10px 12px; border-radius:6px; display:none; }
+  #msg.ok { display:block; background:#e6f4ea; color:var(--ok); }
+  #msg.error { display:block; background:#fce8e6; color:var(--danger); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Library Book Reservation Service</h1>
+  <div><span id="who"></span> <button id="logout" class="plain hidden">Log out</button></div>
+</header>
+<main>
+  <div id="msg" role="status"></div>
+
+  <section id="auth" class="grid2">
+    <div class="card">
+      <h2>Log in</h2>
+      <form id="login-form">
+        <label>Email <input id="login-email" type="email" required></label>
+        <label>Password <input id="login-password" type="password" required></label>
+        <button type="submit">Log in</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>New student? Register</h2>
+      <form id="register-form">
+        <label>Name <input id="reg-name" required></label>
+        <label>Email <input id="reg-email" type="email" required></label>
+        <label>Password (at least 6 characters) <input id="reg-password" type="password" minlength="6" required></label>
+        <button type="submit">Register</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="app" class="hidden" style="display:grid; gap:16px;">
+    <div class="card">
+      <h2>Find a book</h2>
+      <form id="search-form" class="row">
+        <input id="q" placeholder="Search by title, author or category">
+        <button type="submit">Search</button>
+      </form>
+      <table id="books">
+        <thead><tr><th>Title</th><th>Author</th><th>Category</th><th>Available</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div id="student-box" class="card hidden">
+      <h2>My reservations</h2>
+      <table id="mine">
+        <thead><tr><th>Book</th><th>Reserved</th><th>Collect before</th><th>Status</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div id="librarian-box" class="hidden" style="display:grid; gap:16px;">
+      <div class="card">
+        <h2>Add a book</h2>
+        <form id="add-form">
+          <label>Title <input id="add-title" required></label>
+          <label>Author <input id="add-author" required></label>
+          <label>Category <input id="add-category"></label>
+          <label>Copies <input id="add-copies" type="number" min="0" value="1" required></label>
+          <button type="submit">Add book</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>All reservations</h2>
+        <table id="all">
+          <thead><tr><th>Student</th><th>Book</th><th>Collect before</th><th>Status</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let me = null;
+
+async function api(method, url, body) {
+  const options = { method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, options);
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* no body */ }
+  return { ok: res.ok, status: res.status, data };
+}
+
+function msg(text, isError) {
+  const box = $("msg");
+  box.textContent = text;
+  box.className = isError ? "error" : "ok";
+}
+
+function fmt(iso) { return iso ? new Date(iso).toLocaleString() : ""; }
+
+function cell(content) {
+  const td = document.createElement("td");
+  if (content instanceof Node) td.appendChild(content); else td.textContent = content;
+  return td;
+}
+
+function button(label, onClick, cls, disabled) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  if (cls) b.className = cls;
+  b.disabled = !!disabled;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function fill(tableId, rows) {
+  const body = $(tableId).querySelector("tbody");
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = cell("Nothing to show");
+    td.colSpan = 5;
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  rows.forEach((cells) => {
+    const tr = document.createElement("tr");
+    cells.forEach((c) => tr.appendChild(cell(c)));
+    body.appendChild(tr);
+  });
+}
+
+async function loadBooks() {
+  const r = await api("GET", "/api/books?q=" + encodeURIComponent($("q").value));
+  if (!r.ok) return msg(r.data.error, true);
+  fill("books", r.data.map((b) => [
+    b.title, b.author, b.category || "", b.availableCopies + " / " + b.totalCopies,
+    me.role === "LIBRARIAN"
+      ? button("Remove", () => removeBook(b.id), "danger")
+      : button("Reserve", () => reserve(b.id), "", b.availableCopies === 0),
+  ]));
+}
+
+async function loadMine() {
+  const r = await api("GET", "/api/reservations/mine");
+  if (!r.ok) return;
+  fill("mine", r.data.map((x) => [
+    x.bookTitle, fmt(x.reservedAt), fmt(x.expiresAt), x.status,
+    x.status === "ACTIVE" ? button("Cancel", () => cancel(x.id), "danger") : "",
+  ]));
+}
+
+async function loadAll() {
+  const r = await api("GET", "/api/reservations");
+  if (!r.ok) return;
+  fill("all", r.data.map((x) => [
+    x.userName, x.bookTitle, fmt(x.expiresAt), x.status,
+    x.status === "ACTIVE" ? button("Mark collected", () => collect(x.id)) : "",
+  ]));
+}
+
+function refresh() {
+  loadBooks();
+  if (me.role === "LIBRARIAN") loadAll(); else loadMine();
+}
+
+async function act(promise, okText) {
+  const r = await promise;
+  msg(r.ok ? okText : (r.data && r.data.error) || "Something went wrong", !r.ok);
+  if (me) refresh();
+}
+
+const reserve = (id) => act(api("POST", "/api/reservations", { bookId: id }), "Book reserved. Collect it within 2 days.");
+const cancel = (id) => act(api("DELETE", "/api/reservations/" + id), "Reservation cancelled.");
+const collect = (id) => act(api("PUT", "/api/reservations/" + id + "/collect"), "Marked as collected.");
+const removeBook = (id) => act(api("DELETE", "/api/books/" + id), "Book removed.");
+
+function setMe(user) {
+  me = user;
+  const loggedIn = !!user;
+  $("auth").classList.toggle("hidden", loggedIn);
+  $("app").classList.toggle("hidden", !loggedIn);
+  $("logout").classList.toggle("hidden", !loggedIn);
+  $("who").textContent = loggedIn ? user.name + " (" + user.role.toLowerCase() + ")" : "";
+  if (!loggedIn) return;
+  $("student-box").classList.toggle("hidden", user.role === "LIBRARIAN");
+  $("librarian-box").classList.toggle("hidden", user.role !== "LIBRARIAN");
+  refresh();
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("POST", "/api/login", { email: $("login-email").value, password: $("login-password").value });
+  if (!r.ok) return msg(r.data.error, true);
+  msg("Logged in.", false);
+  setMe(r.data);
+});
+
+$("register-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("POST", "/api/register", { name: $("reg-name").value, email: $("reg-email").value, password: $("reg-password").value });
+  msg(r.ok ? "Registered. You can log in now." : r.data.error, !r.ok);
+  if (r.ok) e.target.reset();
+});
+
+$("search-form").addEventListener("submit", (e) => { e.preventDefault(); loadBooks(); });
+
+$("add-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("POST", "/api/books", {
+    title: $("add-title").value, author: $("add-author").value,
+    category: $("add-category").value, totalCopies: Number($("add-copies").value),
+  });
+  msg(r.ok ? "Book added." : r.data.error, !r.ok);
+  if (r.ok) { e.target.reset(); $("add-copies").value = 1; refresh(); }
+});
+
+$("logout").addEventListener("click", async () => {
+  await api("POST", "/api/logout");
+  msg("Logged out.", false);
+  setMe(null);
+});
+
+(async () => {
+  const r = await api("GET", "/api/me");
+  setMe(r.ok ? r.data : null);
+})();
+</script>
+</body>
+</html>
